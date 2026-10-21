@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@angular/common": "^17.0.0",
+    "@angular/compiler": "^17.3.12",
     "@angular/core": "^17.0.0",
     "@angular/forms": "^17.0.0",
     "@vitest/coverage-v8": "^1.6.1",
