@@ -602,7 +602,7 @@ describe('toGroupValidator', () => {
   it('resolves a sibling field dependency via .when()', () => {
     const schema = object({
       country: string(),
-      state: string().when('country', { is: 'US', then: (s) => s.min(1, 'State is required for US') }),
+      state: string().when('country', { is: 'US', then: string().min(1, 'State is required for US') }),
     });
     const form = fb.group({ country: ['US'], state: [''] }, { validators: [toGroupValidator(schema)] });
     form.updateValueAndValidity();
@@ -798,7 +798,7 @@ describe('toFormGroup', () => {
   it('cross-field .when() resolves correctly end-to-end', () => {
     const schema = object({
       country: string(),
-      state: string().when('country', { is: 'US', then: (s) => s.min(1, 'State required') }),
+      state: string().when('country', { is: 'US', then: string().min(1, 'State required') }),
     });
     const form = toFormGroup(fb, schema, { initial: { country: 'US', state: '' } });
     form.updateValueAndValidity();
@@ -1173,7 +1173,7 @@ export function makeGhostSchema() {
     email: string().email(),
     department: string().default('engineering'),
     country: string(),
-    state: string().when('country', { is: 'US', then: (s) => s.min(1, 'State required for US') }),
+    state: string().when('country', { is: 'US', then: string().min(1, 'State required for US') }),
     manager: object({ name: string().min(1), email: string().email() }),
     certifications: array(string()),
     emergencyContacts: array(object({ name: string().min(1), phone: string().min(1) })),
