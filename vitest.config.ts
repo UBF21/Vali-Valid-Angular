@@ -6,6 +6,7 @@ export default defineConfig({
     environment: 'node',
     coverage: {
       provider: 'v8',
+      exclude: ['src/__tests__/**', 'src/index.ts', '**/*.config.*'],
       thresholds: {
         lines: 95,
         functions: 95,
