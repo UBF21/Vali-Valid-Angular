@@ -1,6 +1,11 @@
 # vali-valid-angular
 
-Angular adapter for [vali-valid](https://www.npmjs.com/package/vali-valid) — use `rule()` builders as Angular `ValidatorFn` and `AsyncValidatorFn`, fully compatible with Angular Reactive Forms (`FormBuilder`, `FormGroup`, `FormControl`).
+Angular adapter for [vali-valid](https://www.npmjs.com/package/vali-valid) v4 — builds Angular
+Reactive Forms (`FormGroup`/`FormArray`/`FormControl`) straight from a `vv.object({...})` schema,
+with cross-field validation, nested forms, async rules, and a typed submit snapshot.
+
+> **v2.0.0 is a breaking rewrite.** v1.x wrapped `vali-valid` v3's `rule()` builder. v2 wraps
+> `vali-valid` v4 schemas (`vv.string()`, `vv.object()`, ...) instead. See `CHANGELOG.md`.
 
 ---
 
@@ -10,25 +15,39 @@ Angular adapter for [vali-valid](https://www.npmjs.com/package/vali-valid) — u
 npm install vali-valid vali-valid-angular
 ```
 
-> **Note:** `vali-valid` must be version **≥ 3.0.0**. Earlier versions do not expose the `RuleBuilder` API or the `validateSync` / `validate` methods required by this adapter.
+> **Note:** `vali-valid` must be version **≥ 4.3.0**.
 
 ---
 
-## Usage
+## Quick start — `toFormGroup()`
 
-### 1. `toValidator()` — Sync validation with FormBuilder
-
-`toValidator()` wraps a `rule()` builder chain into an Angular `ValidatorFn`. Use it wherever Angular expects a synchronous validator.
+`toFormGroup()` is the main entry point. Give it a `FormBuilder` and a single `vv.object({...})`
+schema and it builds the whole `FormGroup` for you: one control per field, nested
+`FormGroup`/`FormArray` for nested schemas, initial values seeded from `.default()`, and exactly
+one validator attached at the group level.
 
 ```ts
 import { Component, OnInit } from '@angular/core';
-import { FormBuilder, FormGroup } from '@angular/forms';
-import { rule } from 'vali-valid';
-import { toValidator } from 'vali-valid-angular';
+import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { vv } from 'vali-valid';
+import { toFormGroup, getTypedValue } from 'vali-valid-angular';
+
+const schema = vv.object({
+  email: vv.string().email(),
+  password: vv.string().min(8),
+});
 
 @Component({
   selector: 'app-login',
-  templateUrl: './login.component.html',
+  standalone: true,
+  imports: [ReactiveFormsModule],
+  template: `
+    <form [formGroup]="form" (ngSubmit)="onSubmit()">
+      <input formControlName="email" type="email" />
+      <input formControlName="password" type="password" />
+      <button type="submit" [disabled]="form.invalid">Log in</button>
+    </form>
+  `,
 })
 export class LoginComponent implements OnInit {
   form!: FormGroup;
@@ -36,228 +55,240 @@ export class LoginComponent implements OnInit {
   constructor(private fb: FormBuilder) {}
 
   ngOnInit(): void {
-    this.form = this.fb.group({
-      email: ['', toValidator(rule().required().email())],
-      password: ['', toValidator(rule().required().minLength(8))],
-    });
+    this.form = toFormGroup(this.fb, schema);
   }
 
   onSubmit(): void {
-    if (this.form.valid) {
-      console.log(this.form.value);
+    const result = getTypedValue(this.form, schema);
+    if (result.success) {
+      console.log(result.data); // { email: string; password: string }, already validated
     }
   }
 }
 ```
 
----
-
-### 2. `toAsyncValidator()` — Async validation (e.g. username availability check)
-
-`toAsyncValidator()` wraps a `rule()` builder chain that includes `asyncPattern()` into an Angular `AsyncValidatorFn`. Angular will wait for the promise to resolve before updating the control's validity state.
-
-```ts
-import { Component, OnInit } from '@angular/core';
-import { FormBuilder, FormGroup } from '@angular/forms';
-import { rule } from 'vali-valid';
-import { toValidator, toAsyncValidator } from 'vali-valid-angular';
-import { UserApiService } from './user-api.service';
-
-@Component({
-  selector: 'app-register',
-  templateUrl: './register.component.html',
-})
-export class RegisterComponent implements OnInit {
-  form!: FormGroup;
-
-  constructor(private fb: FormBuilder, private api: UserApiService) {}
-
-  ngOnInit(): void {
-    this.form = this.fb.group({
-      username: [
-        '',
-        toValidator(rule().required().minLength(3).maxLength(20)),
-        [
-          toAsyncValidator(
-            rule().asyncPattern(
-              async (value) => {
-                const taken = await this.api.checkUsername(value);
-                return !taken; // return true = valid, false = invalid
-              },
-              'Username is already taken.'
-            )
-          ),
-        ],
-      ],
-    });
-  }
-}
-```
-
----
-
-### 3. `toFormGroup()` — Build a full FormGroup from a config map
-
-`toFormGroup()` lets you describe an entire form's fields, initial values, sync validators, and async validators in a single config object. It returns a ready-to-use Angular `FormGroup`.
-
-```ts
-import { Component, OnInit } from '@angular/core';
-import { FormBuilder, FormGroup } from '@angular/forms';
-import { rule } from 'vali-valid';
-import { toFormGroup } from 'vali-valid-angular';
-import { UserApiService } from './user-api.service';
-
-@Component({
-  selector: 'app-signup',
-  templateUrl: './signup.component.html',
-})
-export class SignupComponent implements OnInit {
-  form!: FormGroup;
-
-  constructor(private fb: FormBuilder, private api: UserApiService) {}
-
-  ngOnInit(): void {
-    this.form = toFormGroup(this.fb, {
-      email: {
-        initial: '',
-        validator: rule().required().email(),
-      },
-      username: {
-        initial: '',
-        validator: rule().required().minLength(3).maxLength(20),
-        asyncValidator: rule().asyncPattern(
-          async (value) => {
-            const taken = await this.api.checkUsername(value);
-            return !taken;
-          },
-          'Username is already taken.'
-        ),
-      },
-      password: {
-        initial: '',
-        validator: rule().required().minLength(8),
-      },
-    });
-  }
-
-  onSubmit(): void {
-    if (this.form.valid) {
-      console.log(this.form.value);
-    }
-  }
-}
-```
-
----
-
-## Displaying validation errors in templates
-
-When a validator fails, the error is stored under the `valiValid` key as an array of error message strings. Use `*ngIf` and `*ngFor` to render them:
+Displaying errors in the template: every field-level failure is stored under the `valiValid` key
+as a string array.
 
 ```html
-<form [formGroup]="form" (ngSubmit)="onSubmit()">
-
-  <div>
-    <label>Email</label>
-    <input formControlName="email" type="email" />
-    <div *ngIf="form.get('email')?.errors?.['valiValid'] as errs">
-      <p *ngFor="let msg of errs">{{ msg }}</p>
-    </div>
-  </div>
-
-  <div>
-    <label>Username</label>
-    <input formControlName="username" />
-    <div *ngIf="form.get('username')?.errors?.['valiValid'] as errs">
-      <p *ngFor="let msg of errs">{{ msg }}</p>
-    </div>
-    <p *ngIf="form.get('username')?.status === 'PENDING'">Checking availability…</p>
-  </div>
-
-  <div>
-    <label>Password</label>
-    <input formControlName="password" type="password" />
-    <div *ngIf="form.get('password')?.errors?.['valiValid'] as errs">
-      <p *ngFor="let msg of errs">{{ msg }}</p>
-    </div>
-  </div>
-
-  <button type="submit" [disabled]="form.invalid || form.pending">Sign up</button>
-
-</form>
+<input formControlName="email" type="email" />
+<div *ngIf="form.get('email')?.errors?.['valiValid'] as errs">
+  <p *ngFor="let msg of errs">{{ msg }}</p>
+</div>
 ```
-
-The `errs` variable is an array of strings so that multiple validation messages can be shown at once if the builder chain includes more than one failing rule.
 
 ---
 
-### 4. `refreshLocale()` — Switch language and instantly update error messages
+## Cross-field validation — `.when()` + `toGroupValidator()`
 
-Angular's `ValidatorFn` only re-executes when a control value changes. If you call `setLocale()` directly, the error messages in the form won't update until the user types something. `refreshLocale()` fixes this by calling `setLocale()` and immediately forcing every control in the `FormGroup` to re-run its validators.
+`toFormGroup()` already wires this up for you (it attaches one group-level validator, never a
+per-field one — see "Why one validator, not one per field?" below). Use `toGroupValidator()`
+directly only when you're building the `FormGroup` by hand instead of through `toFormGroup()`.
 
 ```ts
-import { Component, OnInit } from '@angular/core';
-import { FormBuilder, FormGroup } from '@angular/forms';
-import { rule } from 'vali-valid';
-import { toFormGroup, refreshLocale } from 'vali-valid-angular';
+import { FormBuilder } from '@angular/forms';
+import { vv } from 'vali-valid';
+import { toGroupValidator } from 'vali-valid-angular';
 
-@Component({
-  selector: 'app-locale-switcher',
-  template: `
-    <div>
-      <button *ngFor="let l of locales" (click)="switchLocale(l)">{{ l.toUpperCase() }}</button>
-    </div>
-    <form [formGroup]="form" (ngSubmit)="form.markAllAsTouched()">
-      <input formControlName="name" placeholder="Name" />
-      <p *ngFor="let e of form.get('name')?.errors?.['valiValid']">{{ e }}</p>
+const schema = vv.object({
+  country: vv.string(),
+  state: vv.string().when('country', { is: 'US', then: vv.string().min(1, 'State is required') }),
+});
 
-      <input formControlName="email" placeholder="Email" />
-      <p *ngFor="let e of form.get('email')?.errors?.['valiValid']">{{ e }}</p>
+const form = new FormBuilder().group(
+  { country: ['US'], state: [''] },
+  { validators: [toGroupValidator(schema)] },
+);
+// form.get('state').errors -> { valiValid: ['State is required'] }
+```
 
-      <button type="submit">Validate</button>
-    </form>
-  `,
-  standalone: true,
-  imports: [CommonModule, ReactiveFormsModule],
-})
-export class LocaleSwitcherComponent implements OnInit {
-  form!: FormGroup;
-  locale = 'en';
-  locales = ['en', 'es', 'pt', 'fr', 'de'];
+A root-level `.refine()` (no field path) becomes the `FormGroup`'s own error instead of any
+control's:
 
-  constructor(private fb: FormBuilder) {}
+```ts
+const schema = vv
+  .object({ start: vv.string(), end: vv.string() })
+  .refine((v) => v.end > v.start, 'end must be after start');
 
-  ngOnInit(): void {
-    this.form = toFormGroup(this.fb, {
-      name:  { initial: '', validator: rule().required().minLength(3) },
-      email: { initial: '', validator: rule().required().email() },
-    });
-  }
+// form.errors -> { valiValid: ['end must be after start'] }
+// form.get('start').errors / form.get('end').errors -> null
+```
 
-  switchLocale(l: string): void {
-    this.locale = l;
-    // Sets the global locale AND re-runs all validators in this.form
-    refreshLocale(l, this.form);
+Use `toAsyncGroupValidator()` instead when the object schema (or any of its fields) has async
+rules — see "File & image gotchas" below for why this split exists.
+
+### Why one validator, not one per field?
+
+`.when()` needs to see sibling values to decide which branch applies. A validator attached to a
+single `FormControl` never gets that context — only the group sees every control at once. That's
+why `toFormGroup()` always attaches exactly one validator at the `FormGroup` level, never one per
+control (`form.get('email').validator` is always `null`).
+
+---
+
+## Nested forms — `vv.object()` / `vv.array()`
+
+`toFormGroup()` recurses: a nested `vv.object()` field becomes a nested `FormGroup`, a
+`vv.array()` field becomes a `FormArray` (of `FormGroup`s if the array's item is itself an
+object, of plain `FormControl`s otherwise).
+
+```ts
+const schema = vv.object({
+  address: vv.object({ zip: vv.string() }),
+  contacts: vv.array(vv.object({ name: vv.string() })),
+});
+
+const form = toFormGroup(fb, schema, { initial: { contacts: [{ name: 'Ana' }] } });
+
+form.get('address.zip');       // FormControl
+(form.get('contacts') as FormArray).at(0); // FormGroup
+form.get('contacts.0.name')!.value;        // 'Ana'
+```
+
+The cross-field validator attached by `toFormGroup()` sees the whole tree, so `.when()`/`.refine()`
+inside a nested object still resolves against the right siblings.
+
+---
+
+## Async validation + `withDebounce()`
+
+Any schema with an async rule (`.refine(async ...)`, `.refine(async ...)` inside `.when()`, or
+`vv.image()`'s dimension checks) must go through the `Async*` counterpart —
+`toAsyncValidator()`/`toAsyncGroupValidator()` — never `toValidator()`/`toGroupValidator()`. The
+sync functions throw immediately, at setup time, if the schema is async-wide; see the next section
+for why that's deliberate.
+
+```ts
+import { toAsyncValidator, withDebounce } from 'vali-valid-angular';
+
+const usernameSchema = vv
+  .string()
+  .min(1)
+  .refine(async (v) => !(await api.isTaken(v)), 'Username is already taken.');
+
+this.form = this.fb.group({
+  username: [
+    '',
+    [],
+    [withDebounce(toAsyncValidator(usernameSchema), 300)], // waits 300ms of inactivity before calling the API
+  ],
+});
+```
+
+`withDebounce()` returns an `AsyncValidatorFn`, so it drops straight into a control's
+`asyncValidators` array exactly like any other one. The default delay is 300ms.
+
+---
+
+## File & image gotchas
+
+1. **`vv.image()`'s dimension checks are always async.** `.minDimensions()`, `.maxDimensions()`,
+   `.dimensions()`, and `.aspectRatio()` all read the file's bytes to determine pixel size, so
+   they're async rules by construction — there's no sync variant.
+2. **That makes the whole field async, even if you only added a sync check.** `vv.image()` extends
+   `vv.file()`, so combining an image dimension check with a sync check like `.maxSize()` still
+   makes the *field* async-wide (one async rule anywhere in a schema makes `schema._hasAsync`
+   true for the whole schema):
+
+   ```ts
+   const avatarSchema = vv.image().maxSize(2 * 1024 * 1024).minDimensions(200, 200);
+
+   toValidator(avatarSchema);      // throws: "use toAsyncValidator() instead"
+   toAsyncValidator(avatarSchema); // correct
+   ```
+
+   This throw is intentional — it catches the mistake at form-construction time instead of a raw
+   `safeParse()` error surfacing later, inside Angular's change-detection cycle.
+3. **`bindFileInput()` wires `<input type="file">` into a `FormControl`.** Angular can't bind a
+   file input in both directions via `formControlName`, so every consumer otherwise repeats this
+   wiring by hand:
+
+   ```html
+   <input type="file" (change)="bindFileInput($event, form.controls['avatar'])" />
+   ```
+
+   ```ts
+   import { bindFileInput } from 'vali-valid-angular';
+   // template calls bindFileInput(event, control) directly, or wrap it in a component method
+   ```
+
+4. **SSR note.** `vv.image()`'s dimension checks read file bytes via `arrayBuffer()`/`FileReader`,
+   which don't exist on the server. Guard any code path that constructs or validates an image
+   field so it only runs in the browser:
+
+   ```ts
+   import { Component, Inject, PLATFORM_ID } from '@angular/core';
+   import { isPlatformBrowser } from '@angular/common';
+
+   export class AvatarFormComponent {
+     constructor(@Inject(PLATFORM_ID) private platformId: object) {}
+
+     ngOnInit(): void {
+       if (!isPlatformBrowser(this.platformId)) return; // skip image-schema setup during SSR
+       this.form = toFormGroup(this.fb, vv.object({ avatar: vv.image().minDimensions(200, 200) }));
+     }
+   }
+   ```
+
+---
+
+## `getTypedValue()` at submit time
+
+Angular's `form.value`/`form.getRawValue()` is always loosely typed and never re-validated.
+`getTypedValue()` re-runs `schema.safeParse()` against `form.getRawValue()` (so disabled controls
+are included) and returns a typed, validated `SafeParseResult<T>`.
+
+```ts
+onSubmit(): void {
+  const result = getTypedValue(this.form, schema);
+  if (result.success) {
+    this.api.save(result.data); // fully typed, guaranteed valid
   }
 }
 ```
 
-Under the hood `refreshLocale` calls `setLocale(locale)` then iterates over `form.controls` calling `ctrl.updateValueAndValidity({ emitEvent: true })` on each one so Angular's change-detection picks up the new error strings immediately.
+**`.nullable()` vs `.default()` — a real nuance worth knowing.** Angular normalizes a control's
+raw value to `null` in cases where you might expect `undefined` (an untouched or explicitly
+cleared control). `getTypedValue()` tells these two cases apart per field:
+
+- A field with `.default('guest')` and a raw value of `null` gets the default substituted —
+  `getTypedValue()` treats that `null` as "nothing was provided" for that field.
+- A plain `.nullable()` field (no default) keeps its literal `null` — it's a valid value on its
+  own, not a stand-in for "missing".
+
+`toValidator()`/`toGroupValidator()`'s setup-time async guard applies here too: if `schema` has
+async rules anywhere, `getTypedValue()` throws and tells you to call `schema.safeParseAsync(form.getRawValue())`
+directly instead — `getTypedValue()` itself is sync-only.
 
 ---
 
-## Why a separate package?
+## `refreshLocale()` — switch language and update errors instantly
 
-**Vue** and **Svelte** work naturally with the `ValiValid` engine: both frameworks accept plain validation functions or reactive state without any ceremony, so a thin wrapper in userland is usually enough.
+Angular's `ValidatorFn` only re-runs when a control's value changes. Calling `vali-valid`'s
+`setLocale()` alone won't update already-shown error messages until the user types something.
+`refreshLocale()` sets the locale and force-reruns every control's validator in one call:
 
-**Angular Reactive Forms** are fundamentally different. They have their own rigid contract:
+```ts
+import { refreshLocale } from 'vali-valid-angular';
 
-- `FormBuilder`, `FormGroup`, and `FormControl` are Angular-specific classes.
-- Validators must conform to the `ValidatorFn` signature `(control: AbstractControl) => ValidationErrors | null`.
-- Async validators must conform to `AsyncValidatorFn` and return `Promise<ValidationErrors | null>` or `Observable<ValidationErrors | null>`.
-- Controls integrate with Angular's change-detection cycle and status model (`VALID`, `INVALID`, `PENDING`, `DISABLED`).
+switchLocale(locale: string): void {
+  refreshLocale(locale, this.form); // sets the global locale AND refreshes every control's errors
+}
+```
 
-A real adapter — not just a utility function — is required to bridge `vali-valid`'s `RuleBuilder` and `ValiValid` engine to Angular's form system. That is exactly what `vali-valid-angular` provides.
+---
+
+## `toFormGroup()` options reference
+
+```ts
+toFormGroup(fb: FormBuilder, schema: ObjectSchema<Shape>, options?: ToFormGroupOptions): FormGroup
+```
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `initial` | `Partial<T>` | `{}` | Explicit initial values, keyed by field. Wins over a field's own `.default()`. |
+| `criteriaMode` | `'first' \| 'all'` | schema/engine default | Passed straight through to `schema.safeParse()`/`safeParseAsync()` on every validation run. |
+| `locale` | `Locale` (`'en' \| 'es' \| 'pt' \| 'fr' \| 'de'`) | global locale | Locale used for this form's error messages, independent of the global `setLocale()` value. |
 
 ---
 
@@ -265,12 +296,16 @@ A real adapter — not just a utility function — is required to bridge `vali-v
 
 | Export | Type | Description |
 |---|---|---|
-| `toValidator(builder)` | `ValidatorFn` | Wraps a `RuleBuilder` as a sync Angular validator |
-| `toAsyncValidator(builder)` | `AsyncValidatorFn` | Wraps a `RuleBuilder` as an async Angular validator |
-| `toFormGroup(fb, config)` | `FormGroup` | Builds a `FormGroup` from a `FormGroupConfig` map |
-| `refreshLocale(locale, form)` | `void` | Sets locale globally and forces all controls in the FormGroup to re-run validators immediately |
-| `FieldGroupConfig` | interface | Shape of a single field entry in `toFormGroup` |
-| `FormGroupConfig` | type | `Record<string, FieldGroupConfig>` |
+| `toFormGroup(fb, schema, options?)` | `FormGroup` | Builds a full (possibly nested) `FormGroup` from one `vv.object()` schema. |
+| `toValidator(schema)` | `ValidatorFn` | Single-field sync validator. Throws at setup time if `schema` is async. |
+| `toAsyncValidator(schema)` | `AsyncValidatorFn` | Single-field async validator. |
+| `toGroupValidator(schema, options?)` | `ValidatorFn` | Cross-field sync validator for a `FormGroup`. Throws at setup time if `schema` is async. |
+| `toAsyncGroupValidator(schema, options?)` | `AsyncValidatorFn` | Cross-field async validator for a `FormGroup`. |
+| `getTypedValue(form, schema)` | `SafeParseResult<T>` | Re-validates `form.getRawValue()` at submit time; typed result. |
+| `bindFileInput(event, control)` | `void` | Wires an `<input type="file">`'s `(change)` event into a `FormControl`. |
+| `withDebounce(validator, delayMs?)` | `AsyncValidatorFn` | Debounces an `AsyncValidatorFn` (default 300ms). |
+| `refreshLocale(locale, form)` | `void` | Sets the vali-valid locale and re-runs every control's validator. |
+| `ToFormGroupOptions<T>` | interface | Options object for `toFormGroup()` — see the table above. |
 
 ---
 
@@ -278,7 +313,7 @@ A real adapter — not just a utility function — is required to bridge `vali-v
 
 | Peer dependency | Minimum version |
 |---|---|
-| `vali-valid` | `3.0.0` |
+| `vali-valid` | `4.3.0` |
 | `@angular/forms` | `15.0.0` |
 | `@angular/common` | `15.0.0` |
 | `@angular/core` | `15.0.0` |
