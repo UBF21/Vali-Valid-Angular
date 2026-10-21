@@ -31,10 +31,12 @@ function isObjectSchema(schema: Schema<unknown, any>): schema is ObjectSchema<Sh
 
 // `ArraySchema` (like `ObjectSchema`) is a type-only export from `vali-valid` — there is no
 // runtime class to `instanceof`-check against (confirmed against the core's actual built
-// output, which only ever emits it as a type). Duck-type on `.item`, the one property unique
-// to array-schema instances (object-schema instances have `.shape` instead, never `.item`).
+// output, which only ever emits it as a type). Duck-type on `.arrayMinLength`, a method defined
+// only on the class produced by `createArraySchema()` — NOT on `.item` (bug found in review:
+// `SetSchema` also has `constructor(public item: T)`, so `.item` alone misdetects `vv.set()`
+// fields as arrays and silently drops their `Set` value into an empty `FormArray`).
 function isArraySchema(schema: Schema<unknown, any>): schema is ArraySchema<Schema<unknown, any>> {
-  return typeof (schema as unknown as { item?: unknown }).item === 'object' && (schema as unknown as { item?: unknown }).item !== null;
+  return typeof (schema as unknown as { arrayMinLength?: unknown }).arrayMinLength === 'function';
 }
 
 /** Builds one control per field of `schema.shape`, recursing into nested object/array fields.

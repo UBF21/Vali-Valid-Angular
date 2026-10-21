@@ -1,7 +1,7 @@
 import '@angular/compiler';
 import { describe, it, expect } from 'vitest';
 import { FormBuilder, FormArray, FormGroup } from '@angular/forms';
-import { object, string, number, array } from 'vali-valid';
+import { object, string, number, array, setSchema } from 'vali-valid';
 import { toFormGroup } from '../to-form-group';
 
 const fb = new FormBuilder();
@@ -70,6 +70,15 @@ describe('toFormGroup', () => {
     const arr = form.get('tags') as FormArray;
     expect(arr.length).toBe(2);
     expect(arr.at(0).value).toBe('a');
+  });
+
+  it('does not misdetect a vv.setSchema() field as an array (regression: SetSchema also has .item)', () => {
+    const schema = object({ tags: setSchema(string()) });
+    const tagSet = new Set(['x', 'y']);
+    const form = toFormGroup(fb, schema, { initial: { tags: tagSet } });
+    const control = form.get('tags')!;
+    expect(control).not.toBeInstanceOf(FormArray);
+    expect(control.value).toBe(tagSet);
   });
 
   it('validates end-to-end through the group validator after construction', () => {
