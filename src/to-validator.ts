@@ -17,8 +17,9 @@ export function toValidator(schema: Schema<unknown, any>): ValidatorFn {
     throw new Error('[vali-valid-angular] This schema has async rules — use toAsyncValidator() instead.');
   }
   return (control: AbstractControl): ValidationErrors | null => {
-    const result = schema.safeParse(control.value ?? '');
+    const result = schema.safeParse(control.value);
     if (result.success) return null;
-    return { valiValid: result.error.flatten()[''] ?? Object.values(result.error.flatten()).flat() };
+    const flat = result.error.flatten();
+    return { valiValid: flat[''] ?? Object.values(flat).flat() };
   };
 }

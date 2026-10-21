@@ -44,6 +44,11 @@ describe('toValidator', () => {
     expect(result.valiValid).toContain('This field is required.');
   });
 
+  it('a .nullable() field with control.value === null passes (regression: no blanket ?? \'\' coercion)', () => {
+    const validator = toValidator(string().min(3).nullable());
+    expect(validator(mockControl(null))).toBeNull();
+  });
+
   it('throws a clear setup-time error when given an async schema', () => {
     // vv.image().dimensions() is always async — see Global Constraints / spec section 3.
     expect(() => toValidator(image().dimensions(10, 10))).toThrow(/toAsyncValidator/);

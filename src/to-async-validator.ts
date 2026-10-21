@@ -16,7 +16,7 @@ import type { Schema } from 'vali-valid';
  */
 export function toAsyncValidator(schema: Schema<unknown, any>): AsyncValidatorFn {
   return async (control: AbstractControl): Promise<ValidationErrors | null> => {
-    const result = await schema.safeParseAsync(control.value ?? '');
+    const result = await schema.safeParseAsync(control.value);
     if (result.success) return null;
     const flat = result.error.flatten();
     return { valiValid: flat[''] ?? Object.values(flat).flat() };

@@ -21,6 +21,11 @@ describe('toAsyncValidator', () => {
     expect(result.valiValid).toContain('Username taken');
   });
 
+  it('a .nullable() field with control.value === null passes (regression: no blanket ?? \'\' coercion)', async () => {
+    const validator = toAsyncValidator(string().min(3).nullable());
+    expect(await validator(mockControl(null))).toBeNull();
+  });
+
   it('works with an always-async vv.image() dimension check', async () => {
     const schema = image().minDimensions(1, 1);
     const validator = toAsyncValidator(schema);

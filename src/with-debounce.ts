@@ -1,5 +1,5 @@
 import type { AsyncValidatorFn } from '@angular/forms';
-import { timer, switchMap, from } from 'rxjs';
+import { timer, switchMap, from, isObservable } from 'rxjs';
 
 /**
  * Wraps an AsyncValidatorFn with a debounce delay (default 300 ms).
@@ -14,6 +14,9 @@ import { timer, switchMap, from } from 'rxjs';
 export function withDebounce(validator: AsyncValidatorFn, delayMs = 300): AsyncValidatorFn {
   return (control) =>
     timer(delayMs).pipe(
-      switchMap(() => from(Promise.resolve(validator(control)))),
+      switchMap(() => {
+        const result = validator(control);
+        return isObservable(result) ? result : from(Promise.resolve(result));
+      }),
     );
 }

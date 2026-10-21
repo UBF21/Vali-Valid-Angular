@@ -1,7 +1,7 @@
 import '@angular/compiler';
 import { describe, it, expect } from 'vitest';
 import { FormBuilder, FormArray, FormGroup } from '@angular/forms';
-import { object, string, number, array, setSchema } from 'vali-valid';
+import { object, string, number, boolean, array, setSchema } from 'vali-valid';
 import { toFormGroup } from '../to-form-group';
 
 const fb = new FormBuilder();
@@ -88,6 +88,25 @@ describe('toFormGroup', () => {
     expect(form.get('email')!.errors).toEqual({ valiValid: expect.any(Array) });
     form.get('email')!.setValue('user@example.com');
     expect(form.get('email')!.errors).toBeNull();
+  });
+
+  it('a defaultless vv.boolean() field seeds null, not an empty string (regression)', () => {
+    const schema = object({ active: boolean() });
+    const form = toFormGroup(fb, schema);
+    expect(form.get('active')!.value).toBe(null);
+  });
+
+  it('a defaultless bare .nullable() field seeds null, not an empty string (regression)', () => {
+    const schema = object({ nickname: string().nullable() });
+    const form = toFormGroup(fb, schema);
+    expect(form.get('nickname')!.value).toBe(null);
+  });
+
+  it('a sync .refine() callback that throws propagates the error instead of being swallowed as "no default" (regression)', () => {
+    const schema = object({
+      weird: string().default('x').refine(() => { throw new Error('boom'); }, 'never shown'),
+    });
+    expect(() => toFormGroup(fb, schema)).toThrow('boom');
   });
 
   it('cross-field .when() resolves correctly end-to-end', () => {

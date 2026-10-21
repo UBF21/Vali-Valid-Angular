@@ -16,12 +16,9 @@ function readDefault(fieldSchema: Schema<unknown, any>): unknown {
   // async rules anywhere — it's not a validation failure, just "wrong method for this schema".
   // No default to read in that case; the group validator (not this seeding step) is what runs
   // the real async parse later.
-  try {
-    const result = fieldSchema.safeParse(undefined);
-    return result.success ? result.data : undefined;
-  } catch {
-    return undefined;
-  }
+  if (fieldSchema._hasAsync) return undefined;
+  const result = fieldSchema.safeParse(undefined);
+  return result.success ? result.data : undefined;
 }
 
 function isObjectSchema(schema: Schema<unknown, any>): schema is ObjectSchema<Shape> {
@@ -61,7 +58,7 @@ function buildControl(fb: FormBuilder, fieldSchema: Schema<unknown, any>, initia
     const items = Array.isArray(initial) ? initial : [];
     return fb.array(items.map((item) => buildControl(fb, itemSchema, item)));
   }
-  return fb.control(initial ?? '');
+  return fb.control(initial ?? null);
 }
 
 /**

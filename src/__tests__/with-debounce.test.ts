@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { string } from 'vali-valid';
-import { lastValueFrom } from 'rxjs';
+import { lastValueFrom, of } from 'rxjs';
 import { toAsyncValidator } from '../to-async-validator';
 import { withDebounce } from '../with-debounce';
 
@@ -65,5 +65,14 @@ describe('withDebounce', () => {
     const freePromise = lastValueFrom(debounced(mockControl('newuser')) as any);
     vi.advanceTimersByTime(200);
     expect(await freePromise).toBeNull();
+  });
+
+  it('surfaces the emitted value of a hand-rolled Observable-returning AsyncValidatorFn, not the Observable itself (regression)', async () => {
+    const observableValidator = () => of({ valiValid: ['x'] });
+    const debounced = withDebounce(observableValidator, 100);
+    const promise = lastValueFrom(debounced(mockControl('anything')) as any);
+    vi.advanceTimersByTime(100);
+    const result = await promise;
+    expect(result).toEqual({ valiValid: ['x'] });
   });
 });
