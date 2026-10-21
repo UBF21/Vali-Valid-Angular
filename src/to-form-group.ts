@@ -1,56 +1,92 @@
-import type { FormBuilder, FormGroup, FormControl, ValidatorFn, AsyncValidatorFn } from '@angular/forms';
-import type { RuleBuilder } from 'vali-valid';
-import { toValidator } from './to-validator';
-import { toAsyncValidator } from './to-async-validator';
+import type { AbstractControl, FormBuilder, FormGroup } from '@angular/forms';
+import type { ArraySchema, ObjectSchema, ParseOptions, Schema } from 'vali-valid';
+import type { Shape } from './internal/types';
+import { toGroupValidator, toAsyncGroupValidator } from './to-group-validator';
 
-export interface FieldGroupConfig<T = any> {
-  initial?: T;
-  validator?: RuleBuilder;
-  asyncValidator?: RuleBuilder;
+export interface ToFormGroupOptions<T = any> {
+  initial?: Partial<T>;
+  criteriaMode?: ParseOptions['criteriaMode'];
+  locale?: ParseOptions['locale'];
 }
 
-export type FormGroupConfig<T extends Record<string, any> = Record<string, any>> = {
-  [K in keyof T]: FieldGroupConfig<T[K]>;
-};
+/** Reads a field's `.default()` without a workaround — `safeParse(undefined)` IS the documented
+ * way to read a default back off a schema (no public getter exists; see spec section 2). */
+function readDefault(fieldSchema: Schema<unknown, any>): unknown {
+  // `safeParse()` throws synchronously (rather than returning a result) when the schema has
+  // async rules anywhere — it's not a validation failure, just "wrong method for this schema".
+  // No default to read in that case; the group validator (not this seeding step) is what runs
+  // the real async parse later.
+  try {
+    const result = fieldSchema.safeParse(undefined);
+    return result.success ? result.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
-type TypedControls<T extends Record<string, any>> = {
-  [K in keyof T]: FormControl<T[K] | null>;
-};
+function isObjectSchema(schema: Schema<unknown, any>): schema is ObjectSchema<Shape> {
+  const shape = (schema as unknown as { shape?: unknown }).shape;
+  return typeof shape === 'object' && shape !== null;
+}
+
+// `ArraySchema` (like `ObjectSchema`) is a type-only export from `vali-valid` — there is no
+// runtime class to `instanceof`-check against (confirmed against the core's actual built
+// output, which only ever emits it as a type). Duck-type on `.item`, the one property unique
+// to array-schema instances (object-schema instances have `.shape` instead, never `.item`).
+function isArraySchema(schema: Schema<unknown, any>): schema is ArraySchema<Schema<unknown, any>> {
+  return typeof (schema as unknown as { item?: unknown }).item === 'object' && (schema as unknown as { item?: unknown }).item !== null;
+}
+
+/** Builds one control per field of `schema.shape`, recursing into nested object/array fields.
+ * Never attaches a per-field validator — see Global Constraints / spec section 2. */
+function buildControls(fb: FormBuilder, shape: Shape, initial: Record<string, unknown>): Record<string, AbstractControl> {
+  const controls: Record<string, AbstractControl> = {};
+  for (const [field, fieldSchema] of Object.entries(shape)) {
+    const fieldInitial = field in initial ? initial[field] : readDefault(fieldSchema);
+    controls[field] = buildControl(fb, fieldSchema, fieldInitial);
+  }
+  return controls;
+}
+
+function buildControl(fb: FormBuilder, fieldSchema: Schema<unknown, any>, initial: unknown): AbstractControl {
+  if (isObjectSchema(fieldSchema)) {
+    return fb.group(buildControls(fb, fieldSchema.shape, (initial as Record<string, unknown>) ?? {}));
+  }
+  if (isArraySchema(fieldSchema)) {
+    // The public `ArraySchema<T>` TYPE (unlike the runtime instance) never declares `.item` —
+    // same `instanceof`-vs-type-only gap as above, worked around the same way.
+    const itemSchema = (fieldSchema as unknown as { item: Schema<unknown, any> }).item;
+    const items = Array.isArray(initial) ? initial : [];
+    return fb.array(items.map((item) => buildControl(fb, itemSchema, item)));
+  }
+  return fb.control(initial ?? '');
+}
 
 /**
- * Builds a typed Angular FormGroup from a vali-valid field config map.
+ * Builds a typed Angular `FormGroup` from a single `vv.object({...})`. Recurses into nested
+ * `vv.object()`/`vv.array()` fields to build nested `FormGroup`/`FormArray`. Attaches exactly
+ * ONE validator at the group level (never per-field — see this file's module doc / the spec).
  *
  * @example
  * interface LoginForm { email: string; password: string; }
- *
- * this.form = toFormGroup<LoginForm>(this.fb, {
- *   email: { initial: '', validator: rule().required().email() },
- *   password: { initial: '', validator: rule().required().minLength(8) },
- * });
- *
- * // Fully typed:
- * this.form.controls.email.value  // string | null
+ * const schema = vv.object({ email: vv.string().email(), password: vv.string().min(8) });
+ * this.form = toFormGroup(this.fb, schema);
  */
-export function toFormGroup<T extends Record<string, any> = Record<string, any>>(
+export function toFormGroup<S extends Shape, T = ObjectSchema<S>['_output']>(
   fb: FormBuilder,
-  config: FormGroupConfig<T>,
-): FormGroup<TypedControls<T>> {
-  const controls: Record<string, any> = {};
+  schema: ObjectSchema<S>,
+  options?: ToFormGroupOptions<T>,
+): FormGroup {
+  const initial = (options?.initial as Record<string, unknown>) ?? {};
+  const controls = buildControls(fb, schema.shape, initial);
+  const parseOptions: ParseOptions = { criteriaMode: options?.criteriaMode, locale: options?.locale };
 
-  for (const [field, fieldConfig] of Object.entries(config)) {
-    const syncValidators: ValidatorFn[] = fieldConfig.validator
-      ? [toValidator(fieldConfig.validator)]
-      : [];
-
-    const asyncValidators: AsyncValidatorFn[] = fieldConfig.asyncValidator
-      ? [toAsyncValidator(fieldConfig.asyncValidator)]
-      : [];
-
-    controls[field] = fb.control(
-      fieldConfig.initial ?? '',
-      { validators: syncValidators, asyncValidators },
-    );
+  const form = fb.group(controls) as FormGroup;
+  if (schema._hasAsync) {
+    form.setAsyncValidators([toAsyncGroupValidator(schema, parseOptions)]);
+  } else {
+    form.setValidators([toGroupValidator(schema, parseOptions)]);
   }
-
-  return fb.group(controls) as unknown as FormGroup<TypedControls<T>>;
+  form.updateValueAndValidity();
+  return form;
 }
