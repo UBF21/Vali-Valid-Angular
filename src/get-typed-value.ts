@@ -17,6 +17,14 @@ export function getTypedValue<S extends Shape, T = ObjectSchema<S>['_output']>(
   form: FormGroup,
   schema: ObjectSchema<S>,
 ): SafeParseResult<T> {
+  // Same upfront guard as toValidator()/toGroupValidator() — `schema.safeParse()` throws a raw,
+  // non-adapter-branded error for an async-wide schema (e.g. a `vv.image().minDimensions()`
+  // field). Fail clearly at the call site instead of leaking that internal error message.
+  if (schema._hasAsync) {
+    throw new Error(
+      '[vali-valid-angular] This schema has async rules — getTypedValue() is sync-only; call schema.safeParseAsync(form.getRawValue()) directly instead.',
+    );
+  }
   // ponytail: Angular's FormControl normalizes an `undefined` initial/raw value to `null`
   // (confirmed via getRawValue()), but vali-valid's `.default()` only substitutes on
   // `undefined` (see modifiers/default.ts). Without this, a default-bearing field with a
