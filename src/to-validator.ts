@@ -1,22 +1,24 @@
 import type { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
-import type { RuleBuilder } from 'vali-valid';
-import { ValiValid } from 'vali-valid';
+import type { Schema } from 'vali-valid';
 
 /**
- * Converts a vali-valid rule() builder into an Angular sync ValidatorFn.
+ * Converts a vali-valid `Schema` into an Angular sync `ValidatorFn`.
+ * Throws immediately (not inside the returned function) if `schema` has async rules — use
+ * `toAsyncValidator()` instead, so the caller finds out at form-construction time, not buried
+ * inside Angular's change-detection cycle.
  *
  * @example
  * this.form = this.fb.group({
- *   email: ['', toValidator(rule().required().email())],
+ *   email: ['', toValidator(vv.string().required().email())],
  * });
  */
-export function toValidator(builder: RuleBuilder): ValidatorFn {
-  const engine = new ValiValid<{ _: any }>([
-    { field: '_', validations: builder.build() },
-  ]);
+export function toValidator(schema: Schema<unknown, any>): ValidatorFn {
+  if (schema._hasAsync) {
+    throw new Error('[vali-valid-angular] This schema has async rules — use toAsyncValidator() instead.');
+  }
   return (control: AbstractControl): ValidationErrors | null => {
-    const errors = engine.validateSync({ _: control.value ?? '' });
-    if (!errors._ || errors._.length === 0) return null;
-    return { valiValid: errors._ };
+    const result = schema.safeParse(control.value ?? '');
+    if (result.success) return null;
+    return { valiValid: result.error.flatten()[''] ?? Object.values(result.error.flatten()).flat() };
   };
 }

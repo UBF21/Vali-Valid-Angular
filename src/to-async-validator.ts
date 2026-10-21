@@ -1,26 +1,24 @@
 import type { AbstractControl, ValidationErrors, AsyncValidatorFn } from '@angular/forms';
-import type { RuleBuilder } from 'vali-valid';
-import { ValiValid } from 'vali-valid';
+import type { Schema } from 'vali-valid';
 
 /**
- * Converts a vali-valid rule() builder into an Angular AsyncValidatorFn.
- * Use this when your rule chain includes asyncPattern().
+ * Converts a vali-valid `Schema` into an Angular `AsyncValidatorFn`. Use this when the schema
+ * has async rules (`.refine(async fn)`, `vv.image()`'s dimension checks, etc.) — `toValidator()`
+ * throws immediately if given a schema like this instead of running it incorrectly.
  *
  * @example
  * this.form = this.fb.group({
  *   username: ['',
- *     toValidator(rule().required().minLength(3)),
- *     [withDebounce(toAsyncValidator(rule().asyncPattern(this.checkAvailable, 'Username taken')))]
+ *     [],
+ *     [withDebounce(toAsyncValidator(vv.string().min(3).refine(checkAvailable, 'Username taken')))]
  *   ],
  * });
  */
-export function toAsyncValidator(builder: RuleBuilder): AsyncValidatorFn {
-  const engine = new ValiValid<{ _: any }>([
-    { field: '_', validations: builder.build() },
-  ]);
+export function toAsyncValidator(schema: Schema<unknown, any>): AsyncValidatorFn {
   return async (control: AbstractControl): Promise<ValidationErrors | null> => {
-    const errors = await engine.validateAsync({ _: control.value ?? '' });
-    if (!errors._ || errors._.length === 0) return null;
-    return { valiValid: errors._ };
+    const result = await schema.safeParseAsync(control.value ?? '');
+    if (result.success) return null;
+    const flat = result.error.flatten();
+    return { valiValid: flat[''] ?? Object.values(flat).flat() };
   };
 }
