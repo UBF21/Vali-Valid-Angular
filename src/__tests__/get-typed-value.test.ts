@@ -35,4 +35,11 @@ describe('getTypedValue', () => {
     const result = getTypedValue(form, schema);
     expect(result).toEqual({ success: true, data: { email: 'user@example.com' } });
   });
+
+  it('keeps a literal null for a .nullable() field without a default — a cleared control legitimately holds null', () => {
+    const schema = object({ nickname: string().nullable() });
+    const form = fb.group({ nickname: [null] });
+    const result = getTypedValue(form, schema);
+    expect(result).toEqual({ success: true, data: { nickname: null } });
+  });
 });

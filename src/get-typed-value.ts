@@ -19,13 +19,19 @@ export function getTypedValue<S extends Shape, T = ObjectSchema<S>['_output']>(
 ): SafeParseResult<T> {
   // ponytail: Angular's FormControl normalizes an `undefined` initial/raw value to `null`
   // (confirmed via getRawValue()), but vali-valid's `.default()` only substitutes on
-  // `undefined` (see modifiers/default.ts). Without this, every empty Angular control would
-  // skip its schema default and fail validation on `null` instead. Shallow top-level
-  // null->undefined mapping is enough since `Shape` is a flat field record; revisit if nested
-  // FormGroup values need the same treatment.
+  // `undefined` (see modifiers/default.ts). Without this, a default-bearing field with a
+  // `null` raw value would fail validation instead of getting its default. Only normalize
+  // fields whose own schema accepts `undefined` (same probe Task 5 used for `.default()`
+  // detection: `fieldSchema.safeParse(undefined).success`) — a bare `.nullable()` field
+  // (no default/optional) must keep its literal `null`, which its own `_parse` already
+  // handles correctly. Shallow top-level mapping is enough since `Shape` is a flat field
+  // record; revisit if nested FormGroup values need the same treatment.
   const raw = form.getRawValue();
-  const normalized = Object.fromEntries(
-    Object.entries(raw).map(([key, value]) => [key, value === null ? undefined : value]),
-  );
+  const normalized = { ...raw };
+  for (const [field, fieldSchema] of Object.entries(schema.shape)) {
+    if (normalized[field] === null && fieldSchema.safeParse(undefined).success) {
+      normalized[field] = undefined;
+    }
+  }
   return schema.safeParse(normalized) as SafeParseResult<T>;
 }
