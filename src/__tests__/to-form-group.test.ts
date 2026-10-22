@@ -7,26 +7,72 @@ import { toFormGroup } from '../to-form-group';
 const fb = new FormBuilder();
 
 describe('toFormGroup', () => {
-  it('creates one FormControl per field with no per-field validators attached', () => {
+  it('creates one FormControl per field, each with its own per-field validator (independent fields, no .when())', () => {
     const schema = object({ email: string().email(), age: number() });
     const form = toFormGroup(fb, schema);
     expect(Object.keys(form.controls)).toEqual(['email', 'age']);
-    expect(form.get('email')!.validator).toBeNull();
-    expect(form.get('age')!.validator).toBeNull();
+    expect(form.get('email')!.validator).toBeTypeOf('function');
+    expect(form.get('age')!.validator).toBeTypeOf('function');
   });
 
-  it('attaches exactly one group-level sync validator for a sync schema', () => {
-    const schema = object({ email: string().email() });
+  it('attaches no group-level validator at all when the schema has no .when()/own-refine (pure independent fields)', () => {
+    const schema = object({ email: string().email(), age: number() });
     const form = toFormGroup(fb, schema);
-    expect(form.validator).toBeTypeOf('function');
+    expect(form.validator).toBeNull();
     expect(form.asyncValidator).toBeNull();
   });
 
-  it('attaches exactly one group-level async validator when any field is async', () => {
+  it('attaches an async per-field validator (not a group validator) for an independent async field', () => {
     const schema = object({ username: string().refine(async () => true) });
+    const form = toFormGroup(fb, schema);
+    expect(form.get('username')!.asyncValidator).toBeTypeOf('function');
+    expect(form.get('username')!.validator).toBeNull();
+    expect(form.validator).toBeNull();
+    expect(form.asyncValidator).toBeNull();
+  });
+
+  it('attaches a group-level sync validator only for the .when() field\'s own path when a .when() field exists', () => {
+    const schema = object({
+      country: string(),
+      state: string().when('country', { is: 'US', then: string().min(1, 'State required') }),
+    });
+    const form = toFormGroup(fb, schema);
+    expect(form.validator).toBeTypeOf('function');
+    expect(form.asyncValidator).toBeNull();
+    // `country` is a plain independent field — it gets its own per-field validator, same as always.
+    expect(form.get('country')!.validator).toBeTypeOf('function');
+    // `state` is the .when() field — no per-field validator, owned exclusively by the group.
+    expect(form.get('state')!.validator).toBeNull();
+  });
+
+  it('attaches a group-level ASYNC validator when a .when() field exists in a schema with any async rule', () => {
+    const schema = object({
+      country: string(),
+      state: string().when('country', { is: 'US', then: string().min(1, 'State required') }),
+      username: string().refine(async () => true),
+    });
     const form = toFormGroup(fb, schema);
     expect(form.asyncValidator).toBeTypeOf('function');
     expect(form.validator).toBeNull();
+    // the independent async field still gets its OWN per-field async validator too.
+    expect(form.get('username')!.asyncValidator).toBeTypeOf('function');
+  });
+
+  it('regression: an independent async field validates correctly even while a sibling required field is empty/invalid (the real starvation bug found in a live Angular app)', async () => {
+    const schema = object({
+      email: string().min(1), // required, empty at start — deliberately left invalid
+      username: string().refine(async (v) => v !== 'admin', 'Username taken'),
+    });
+    const form = toFormGroup(fb, schema, { initial: { email: '', username: '' } });
+    expect(form.get('email')!.valid).toBe(false); // sibling is invalid, as in the real repro
+
+    form.get('username')!.setValue('admin');
+    await new Promise((r) => setTimeout(r, 0)); // let the async per-field validator resolve
+    expect(form.get('username')!.errors).toEqual({ valiValid: ['Username taken'] });
+
+    form.get('username')!.setValue('someoneelse');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(form.get('username')!.errors).toBeNull();
   });
 
   it('seeds initial values from options.initial', () => {
@@ -107,6 +153,17 @@ describe('toFormGroup', () => {
       weird: string().default('x').refine(() => { throw new Error('boom'); }, 'never shown'),
     });
     expect(() => toFormGroup(fb, schema)).toThrow('boom');
+  });
+
+  it('a nested object with its own .refine() is owned by the group validator, not a per-field one', () => {
+    const schema = object({
+      range: object({ min: number(), max: number() }).refine((v) => v.max >= v.min, 'max must be >= min'),
+    });
+    const form = toFormGroup(fb, schema, { initial: { range: { min: 10, max: 1 } } });
+    form.updateValueAndValidity();
+    expect(form.get('range')!.errors).toEqual({ valiValid: ['max must be >= min'] });
+    // the nested object's own leaf fields (min/max) are still independent, per-field-validated.
+    expect(form.get('range.min')!.validator).toBeTypeOf('function');
   });
 
   it('cross-field .when() resolves correctly end-to-end', () => {

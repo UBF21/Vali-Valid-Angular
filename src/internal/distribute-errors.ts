@@ -35,12 +35,24 @@ function walkControls(root: AbstractControl, visit: (control: AbstractControl, p
 
 /** Runs the full-form `SafeParseResult` against `form`'s control tree: sets/clears the
  * `valiValid` key on each affected control, and returns any root-level (no-path) messages for
- * the caller to expose as the `FormGroup`'s own error — never attempts `form.get('')`. */
-export function distributeErrors<T>(form: FormGroup, result: SafeParseResult<T>): string[] | null {
+ * the caller to expose as the `FormGroup`'s own error — never attempts `form.get('')`.
+ *
+ * `onlyPaths`, when provided, restricts which controls this call is allowed to touch (by their
+ * Angular dot-path) — every other control is left exactly as-is. `toFormGroup()` uses this so the
+ * group validator never overwrites a field that already has its own per-field validator (see
+ * `to-form-group.ts`'s "Hallazgo clave" — two validators racing to write the same control is
+ * exactly the bug class this restricts). Callers that don't pass it (every standalone use of
+ * `toGroupValidator`/`toAsyncGroupValidator`) keep the original full-distribution behavior. */
+export function distributeErrors<T>(
+  form: FormGroup,
+  result: SafeParseResult<T>,
+  onlyPaths?: ReadonlySet<string>,
+): string[] | null {
   const byPath: Record<string, string[]> = result.success ? {} : (result.error as ValiValidError).flatten();
 
   walkControls(form, (control, path) => {
     if (path === '') return; // the root form itself is handled via the return value, not setErrors
+    if (onlyPaths && !onlyPaths.has(path)) return;
     const key = Object.keys(byPath).find((k) => k !== '' && toAngularPath(k) === path);
     patchValiValidKey(control, key ? byPath[key] : undefined);
   });

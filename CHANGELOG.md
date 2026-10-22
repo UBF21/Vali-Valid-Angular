@@ -12,10 +12,16 @@ All notable changes to this project are documented here. Format based on
 - `toFormGroup()`'s signature changed completely: it now takes a single `vv.object({...})` schema
   instead of a per-field config map, and derives initial values, nested structure, and validation
   entirely from it.
-- `toFormGroup()` no longer attaches a `ValidatorFn`/`AsyncValidatorFn` to each individual
-  `FormControl` — it attaches exactly one validator at the `FormGroup` level instead (see
-  `toGroupValidator`). This is a deliberate correctness fix, not a regression: `.when()` needs
-  sibling context that a per-field validator never had.
+- `toFormGroup()` now splits validation per field instead of attaching one group validator to
+  everything: a field that uses `.when()` on itself (or a nested object with its own `.refine()`)
+  has no per-field validator and is owned exclusively by a group-level validator, same as before;
+  every OTHER field gets its own real per-field `ValidatorFn`/`AsyncValidatorFn` — and if no field
+  in the schema needs the group validator at all, none is attached. See the README's "Which
+  validator does each field get?" section for why: a single shared group validator for every
+  field (this package's original v2.0.0 design) hit a real Angular engine limitation — Angular
+  refuses to run a `FormGroup`'s async validator while any sibling control is invalid, which could
+  permanently starve an independent async field's validation whenever any other required field was
+  empty. Found and fixed by running this adapter against a real Angular app, not in review.
 - Minimum `vali-valid` peer version is now `>=4.3.0` (was `>=3.0.0`).
 
 ### Added

@@ -81,9 +81,10 @@ as a string array.
 
 ## Cross-field validation — `.when()` + `toGroupValidator()`
 
-`toFormGroup()` already wires this up for you (it attaches one group-level validator, never a
-per-field one — see "Why one validator, not one per field?" below). Use `toGroupValidator()`
-directly only when you're building the `FormGroup` by hand instead of through `toFormGroup()`.
+`toFormGroup()` already wires this up for you — see "Which validator does each field get?"
+below for exactly which fields go through the group validator vs. their own per-field one. Use
+`toGroupValidator()` directly only when you're building the `FormGroup` by hand instead of
+through `toFormGroup()`.
 
 ```ts
 import { FormBuilder } from '@angular/forms';
@@ -117,12 +118,60 @@ const schema = vv
 Use `toAsyncGroupValidator()` instead when the object schema (or any of its fields) has async
 rules — see "File & image gotchas" below for why this split exists.
 
-### Why one validator, not one per field?
+### Which validator does each field get?
 
 `.when()` needs to see sibling values to decide which branch applies. A validator attached to a
-single `FormControl` never gets that context — only the group sees every control at once. That's
-why `toFormGroup()` always attaches exactly one validator at the `FormGroup` level, never one per
-control (`form.get('email').validator` is always `null`).
+single `FormControl` never gets that context — only a whole-object parse does. So `toFormGroup()`
+splits validation two ways:
+
+- **Any field that uses `.when()` on itself** gets NO per-field validator — it's owned entirely by
+  one validator attached at the `FormGroup` (or nested `FormGroup`, for a `.when()` field inside a
+  nested object) level, which re-parses the whole object/sub-object every time anything in it
+  changes. This is the only way `.when()` can see its siblings.
+- **Every other field** (the common case — most fields in most forms don't use `.when()`) gets its
+  own real per-field `ValidatorFn`/`AsyncValidatorFn` (`toValidator`/`toAsyncValidator` under the
+  hood) — exactly how plain Reactive Forms normally works, with no group validator involved at
+  all. A schema made entirely of independent fields (no `.when()`, no object-level `.refine()`)
+  gets **no group-level validator whatsoever** — `form.validator`/`form.asyncValidator` are both
+  `null`, and every field validates and re-validates purely on its own.
+
+**Why this split, and not "one validator for everything" (which this library shipped with
+initially):** Angular's own Reactive Forms engine refuses to run a `FormGroup`'s *async* validator
+whenever any descendant control already reports `INVALID` status
+(`AbstractControl._calculateStatus()` — not something this library can opt out of). The original
+one-validator-for-everything design used `setErrors()` to push every field's result onto its own
+control from a single group validator. That's correct for `.when()`, but for an ordinary
+independent field (e.g. an async "username taken" check) it meant: the moment ANY other field in
+the form was invalid — an empty required field on initial load, the normal starting state of most
+real forms — Angular stopped calling the group's async validator at all, so the independent async
+field's own check never ran again until every sibling became valid first. Splitting validation so
+independent fields get their own native per-field validator removes this failure mode for them
+entirely, since each field's own status is now recomputed by Angular directly from that field's
+own validator on every change to *that field*, independent of any sibling.
+
+**Residual limitation, by design, not fully fixable:** a `.when()` field (or a nested object with
+its own `.refine()`) still goes through the shared group validator, and that group validator is
+still subject to the same Angular engine rule above — so a `.when()` field's async check (if it has
+one) can still be delayed/skipped while a *different*, independent field is mid-invalid. This is
+narrower than the original bug (it only affects `.when()`/cross-field fields specifically, not
+every field in the form) and is intrinsic to needing whole-object context in the first place —
+there is no way to give a `.when()` field its own isolated, self-healing validator without losing
+the sibling context it needs to be correct.
+
+```ts
+const schema = vv.object({
+  email: vv.string().email(),                                    // independent — own validator
+  username: vv.string().refine(checkTaken, 'Username taken'),    // independent — own async validator
+  country: vv.string(),                                          // independent — own validator
+  state: vv.string().when('country', { is: 'US', then: vv.string().min(1) }), // .when() — group-owned
+});
+
+const form = toFormGroup(fb, schema);
+form.get('email')!.validator;      // function
+form.get('username')!.asyncValidator; // function
+form.get('country')!.validator;    // function
+form.get('state')!.validator;      // null — owned by the group validator instead
+```
 
 ---
 
