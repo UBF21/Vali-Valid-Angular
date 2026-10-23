@@ -120,17 +120,17 @@ function ownRootErrors(result: { success: boolean; error?: unknown }): string[] 
  * — e.g. `.refine()` or a built-in array check — so they can self-heal independently of any
  * sibling, instead of being starved by Angular's async-validator-skip-on-invalid-sibling rule
  * (see `toFormGroup`'s "Hallazgo clave"). */
-function toContainerValidator(schema: Schema<unknown, any>): ValidatorFn {
+function toContainerValidator(schema: Schema<unknown, any>, options?: ParseOptions): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {
-    const messages = ownRootErrors(schema.safeParse(control.value));
+    const messages = ownRootErrors(schema.safeParse(control.value, options));
     return messages ? { valiValid: messages } : null;
   };
 }
 
 /** Async counterpart to `toContainerValidator()`. */
-function toAsyncContainerValidator(schema: Schema<unknown, any>): AsyncValidatorFn {
+function toAsyncContainerValidator(schema: Schema<unknown, any>, options?: ParseOptions): AsyncValidatorFn {
   return async (control: AbstractControl): Promise<ValidationErrors | null> => {
-    const messages = ownRootErrors(await schema.safeParseAsync(control.value));
+    const messages = ownRootErrors(await schema.safeParseAsync(control.value, options));
     return messages ? { valiValid: messages } : null;
   };
 }
@@ -138,11 +138,11 @@ function toAsyncContainerValidator(schema: Schema<unknown, any>): AsyncValidator
 /** Builds one control per field of `schema.shape`, recursing into nested object/array fields.
  * Every field gets its own validator UNLESS `needsGroupOwnership()` says otherwise — those are
  * owned exclusively by the group-level validator instead. */
-function buildControls(fb: FormBuilder, shape: Shape, initial: Record<string, unknown>): Record<string, AbstractControl> {
+function buildControls(fb: FormBuilder, shape: Shape, initial: Record<string, unknown>, options?: ParseOptions): Record<string, AbstractControl> {
   const controls: Record<string, AbstractControl> = {};
   for (const [field, fieldSchema] of Object.entries(shape)) {
     const fieldInitial = field in initial ? initial[field] : readDefault(fieldSchema);
-    controls[field] = buildControl(fb, fieldSchema, fieldInitial);
+    controls[field] = buildControl(fb, fieldSchema, fieldInitial, options);
   }
   return controls;
 }
@@ -150,10 +150,10 @@ function buildControls(fb: FormBuilder, shape: Shape, initial: Record<string, un
 /** Attaches a container-own validator (see `toContainerValidator`) to `control` ONLY when
  * `fieldSchema` both owns real checks of its own AND is safe to validate in isolation — shared by
  * the object and array branches of `buildControl`, which are otherwise identical on this point. */
-function attachContainerValidatorIfOwned(control: AbstractControl, fieldSchema: Schema<unknown, any>): void {
+function attachContainerValidatorIfOwned(control: AbstractControl, fieldSchema: Schema<unknown, any>, options?: ParseOptions): void {
   if (needsGroupOwnership(fieldSchema) || fieldSchema._checks.length === 0) return;
-  if (fieldSchema._hasAsync) control.setAsyncValidators([toAsyncContainerValidator(fieldSchema)]);
-  else control.setValidators([toContainerValidator(fieldSchema)]);
+  if (fieldSchema._hasAsync) control.setAsyncValidators([toAsyncContainerValidator(fieldSchema, options)]);
+  else control.setValidators([toContainerValidator(fieldSchema, options)]);
   // `setValidators()`/`setAsyncValidators()` alone only REGISTER the validator for future runs —
   // they don't invoke it. Without this, a container built with an already-invalid initial value
   // (e.g. `{ min: 10, max: 1 }` failing `.refine()`) would silently report `errors: null` until
@@ -161,30 +161,30 @@ function attachContainerValidatorIfOwned(control: AbstractControl, fieldSchema: 
   control.updateValueAndValidity({ onlySelf: true, emitEvent: false });
 }
 
-function buildObjectControl(fb: FormBuilder, fieldSchema: ObjectSchema<Shape>, initial: unknown): AbstractControl {
-  const group = fb.group(buildControls(fb, fieldSchema.shape, (initial as Record<string, unknown>) ?? {}));
-  attachContainerValidatorIfOwned(group, fieldSchema);
+function buildObjectControl(fb: FormBuilder, fieldSchema: ObjectSchema<Shape>, initial: unknown, options?: ParseOptions): AbstractControl {
+  const group = fb.group(buildControls(fb, fieldSchema.shape, (initial as Record<string, unknown>) ?? {}, options));
+  attachContainerValidatorIfOwned(group, fieldSchema, options);
   return group;
 }
 
-function buildArrayControl(fb: FormBuilder, fieldSchema: ArraySchema<Schema<unknown, any>>, initial: unknown): AbstractControl {
+function buildArrayControl(fb: FormBuilder, fieldSchema: ArraySchema<Schema<unknown, any>>, initial: unknown, options?: ParseOptions): AbstractControl {
   // The public `ArraySchema<T>` TYPE (unlike the runtime instance) never declares `.item` — same
   // `instanceof`-vs-type-only gap as `isArraySchema`, worked around the same way.
   const itemSchema = (fieldSchema as unknown as { item: Schema<unknown, any> }).item;
   const items = Array.isArray(initial) ? initial : [];
-  const arr = fb.array(items.map((item) => buildControl(fb, itemSchema, item)));
+  const arr = fb.array(items.map((item) => buildControl(fb, itemSchema, item, options)));
   // Fixes a real gap found running a live Angular app: the array's OWN checks (`.min()`/
   // `.max()`/`.length()`/`.arrayUnique()`/`.arrayContains()`/`.refine()` chained on the array
   // itself, not its items) were never attached to anything — `form.validator` stayed `null` even
   // for e.g. `vv.array(x).min(2)` with too few items, so the live form never reflected it (only
   // `getTypedValue()` caught it, at submit time, with zero live feedback beforehand).
-  attachContainerValidatorIfOwned(arr, fieldSchema);
+  attachContainerValidatorIfOwned(arr, fieldSchema, options);
   return arr;
 }
 
-function buildControl(fb: FormBuilder, fieldSchema: Schema<unknown, any>, initial: unknown): AbstractControl {
-  if (isObjectSchema(fieldSchema)) return buildObjectControl(fb, fieldSchema, initial);
-  if (isArraySchema(fieldSchema)) return buildArrayControl(fb, fieldSchema, initial);
+function buildControl(fb: FormBuilder, fieldSchema: Schema<unknown, any>, initial: unknown, options?: ParseOptions): AbstractControl {
+  if (isObjectSchema(fieldSchema)) return buildObjectControl(fb, fieldSchema, initial, options);
+  if (isArraySchema(fieldSchema)) return buildArrayControl(fb, fieldSchema, initial, options);
   if (needsGroupOwnership(fieldSchema)) {
     // No per-field validator — either a `.when()` field (needs `ctx.parent`, only populated
     // during a whole-object parse) or a field carrying its own `superRefine` check that MIGHT
@@ -193,7 +193,7 @@ function buildControl(fb: FormBuilder, fieldSchema: Schema<unknown, any>, initia
   }
   return fb.control(
     initial ?? null,
-    fieldSchema._hasAsync ? { asyncValidators: [toAsyncValidator(fieldSchema)] } : { validators: [toValidator(fieldSchema)] },
+    fieldSchema._hasAsync ? { asyncValidators: [toAsyncValidator(fieldSchema, options)] } : { validators: [toValidator(fieldSchema, options)] },
   );
 }
 
@@ -243,8 +243,8 @@ export function toFormGroup<S extends Shape, T = ObjectSchema<S>['_output']>(
   options?: ToFormGroupOptions<T>,
 ): FormGroup {
   const initial = (options?.initial as Record<string, unknown>) ?? {};
-  const controls = buildControls(fb, schema.shape, initial);
   const parseOptions: ParseOptions = { criteriaMode: options?.criteriaMode, locale: options?.locale, ruleSets: options?.ruleSets };
+  const controls = buildControls(fb, schema.shape, initial, parseOptions);
 
   const form = fb.group(controls) as FormGroup;
 

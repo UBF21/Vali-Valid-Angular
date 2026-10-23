@@ -1,11 +1,15 @@
 import type { FormGroup } from '@angular/forms';
-import type { ObjectSchema, SafeParseResult } from 'vali-valid';
+import type { ObjectSchema, ParseOptions, SafeParseResult } from 'vali-valid';
 import type { Shape } from './internal/types';
 
 /**
  * Re-validates the form's current value against `schema` at submit time and returns the typed,
  * validated result — never the raw `form.value`. Uses `getRawValue()` so disabled controls are
  * included. Any `.default()`/coercion the schema applies is reflected in `.data` on success.
+ *
+ * Pass the SAME `options` (e.g. `ruleSets`) given to `toFormGroup()` for this form — otherwise
+ * this re-validates with every check unconditionally, which can resurface a check a multi-step
+ * wizard intentionally excluded from its inline validation (found via adversarial stress testing).
  *
  * @example
  * onSubmit(): void {
@@ -16,6 +20,7 @@ import type { Shape } from './internal/types';
 export function getTypedValue<S extends Shape, T = ObjectSchema<S>['_output']>(
   form: FormGroup,
   schema: ObjectSchema<S>,
+  options?: ParseOptions,
 ): SafeParseResult<T> {
   // Same upfront guard as toValidator()/toGroupValidator() — `schema.safeParse()` throws a raw,
   // non-adapter-branded error for an async-wide schema (e.g. a `vv.image().minDimensions()`
@@ -41,5 +46,5 @@ export function getTypedValue<S extends Shape, T = ObjectSchema<S>['_output']>(
       normalized[field] = undefined;
     }
   }
-  return schema.safeParse(normalized) as SafeParseResult<T>;
+  return schema.safeParse(normalized, options) as SafeParseResult<T>;
 }

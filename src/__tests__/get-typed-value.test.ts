@@ -36,6 +36,13 @@ describe('getTypedValue', () => {
     expect(result).toEqual({ success: true, data: { email: 'user@example.com' } });
   });
 
+  it('accepts an options.ruleSets param so a wizard step\'s submit can skip another step\'s tagged check (regression, v2.4.1)', () => {
+    const schema = object({ promoCode: string().refine((v) => v === 'VALID', 'Invalid promo code', { ruleSet: 'step1' }) });
+    const form = fb.group({ promoCode: ['BADCODE'] });
+    expect(getTypedValue(form, schema, { ruleSets: ['step2'] }).success).toBe(true);
+    expect(getTypedValue(form, schema, { ruleSets: ['step1'] }).success).toBe(false);
+  });
+
   it('keeps a literal null for a .nullable() field without a default — a cleared control legitimately holds null', () => {
     const schema = object({ nickname: string().nullable() });
     const form = fb.group({ nickname: [null] });

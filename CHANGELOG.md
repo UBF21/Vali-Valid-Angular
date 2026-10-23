@@ -3,6 +3,22 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.4.1] — 2026-10-23
+
+### Fixed
+
+- `ruleSets` silently had NO effect on any plain field- or container-owned check — only checks
+  owned by the group validator (a `.when()` field, or anything carrying `superRefine`) actually
+  respected it. Root cause: `toFormGroup()`'s internal `buildControl()`/`buildControls()` built
+  every per-field `toValidator()`/`toAsyncValidator()` and per-container
+  `toContainerValidator()`/`toAsyncContainerValidator()` with ZERO options, regardless of what was
+  passed to `toFormGroup()` itself. `options` (now including `ruleSets`) is threaded all the way
+  through. Found via adversarial stress testing.
+- `getTypedValue(form, schema)` always re-validated with every check unconditionally, with no way
+  to pass the same `ruleSets` used by the live form — a step-1-only form's submit could
+  unexpectedly resurface a step-2-tagged check it never showed inline. Added an `options?:
+  ParseOptions` third parameter; pass the same `options` given to `toFormGroup()` for this form.
+
 ## [2.4.0] — 2026-10-23
 
 ### Added

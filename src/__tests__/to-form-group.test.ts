@@ -89,6 +89,17 @@ describe('toFormGroup', () => {
     expect(formIncluded.valid).toBe(false);
   });
 
+  it('toFormGroup({ ruleSets }) also restricts a plain FIELD-level tagged .refine() check, not just group-owned ones (regression, v2.4.1)', () => {
+    const schema = object({ promoCode: string().refine((v) => v === 'VALID', 'Invalid promo code', { ruleSet: 'step1' }) });
+    const initial = { initial: { promoCode: 'BADCODE' } };
+
+    const formExcluded = toFormGroup(fb, schema, { ...initial, ruleSets: ['step2'] }); // step1 not requested -> excluded
+    expect(formExcluded.get('promoCode')!.valid).toBe(true);
+
+    const formIncluded = toFormGroup(fb, schema, { ...initial, ruleSets: ['step1'] }); // step1 requested -> runs
+    expect(formIncluded.get('promoCode')!.valid).toBe(false);
+  });
+
   it('seeds initial values from options.initial', () => {
     const schema = object({ name: string() });
     const form = toFormGroup(fb, schema, { initial: { name: 'John' } });
