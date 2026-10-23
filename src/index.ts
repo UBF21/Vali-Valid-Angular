@@ -7,3 +7,5 @@ export type { ToFormGroupOptions } from './to-form-group';
 export { getTypedValue } from './get-typed-value';
 export { bindFileInput } from './bind-file-input';
 export { refreshLocale } from './refresh-locale';
+export { getFieldMeta } from './get-field-meta';
+export { validateArrayItem, validateArrayItemAsync } from './validate-array-item';

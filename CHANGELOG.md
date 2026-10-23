@@ -3,6 +3,22 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.3.0] — 2026-10-22
+
+### Added
+
+- `getFieldMeta(schema, field)` — reads back whatever was passed to that field's `.meta({...})`
+  call (e.g. `label`/`placeholder`/`widget`), so a template can auto-render a field's label/widget
+  without reaching into `schema.shape`'s internal `_metaInfo` directly. Mirrors `vali-valid/form`'s
+  `FormController.fieldMeta()` for this adapter, which has no `FormController` of its own.
+- `validateArrayItem(schema, field, value, options?)` / `validateArrayItemAsync(...)` — validates
+  one array element against `field`'s item schema in isolation (e.g. live feedback on an "add tag"
+  input before it's pushed into the `FormArray`), without re-running the whole array's own
+  `.min()`/`.max()`/`.arrayUnique()` checks. Throws if `field` isn't a `vv.array()` field. Mirrors
+  `FormController.validateArrayItem()`.
+
+Minimum `vali-valid` peer version is now `>=4.4.0` (was `>=4.3.2`).
+
 ## [2.2.0] — 2026-10-22
 
 ### Changed

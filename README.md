@@ -370,6 +370,9 @@ toFormGroup(fb: FormBuilder, schema: ObjectSchema<Shape>, options?: ToFormGroupO
 | `bindFileInput(event, control)` | `void` | Wires an `<input type="file">`'s `(change)` event into a `FormControl`. |
 | `withDebounce(validator, delayMs?)` | `AsyncValidatorFn` | Debounces an `AsyncValidatorFn` (default 300ms). |
 | `refreshLocale(locale, form)` | `void` | Sets the vali-valid locale and re-runs every control's validator. |
+| `getFieldMeta(schema, field)` | `Record<string, unknown> \| undefined` | Reads back a field's `.meta({...})` data (label/placeholder/widget/etc.) for auto-rendering. |
+| `validateArrayItem(schema, field, value, options?)` | `string[] \| null` | Validates one array element against its item schema in isolation — e.g. live feedback before pushing it into a `FormArray`. Throws if `field` isn't a `vv.array()` field. |
+| `validateArrayItemAsync(schema, field, value, options?)` | `Promise<string[] \| null>` | Async counterpart of `validateArrayItem()`. |
 | `ToFormGroupOptions<T>` | interface | Options object for `toFormGroup()` — see the table above. |
 
 ---
