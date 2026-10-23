@@ -155,15 +155,83 @@ describe('toFormGroup', () => {
     expect(() => toFormGroup(fb, schema)).toThrow('boom');
   });
 
-  it('a nested object with its own .refine() is owned by the group validator, not a per-field one', () => {
+  it('a nested object with ONLY a .refine() own-check is provably context-free and gets its own container validator (not the group\'s)', () => {
     const schema = object({
       range: object({ min: number(), max: number() }).refine((v) => v.max >= v.min, 'max must be >= min'),
     });
     const form = toFormGroup(fb, schema, { initial: { range: { min: 10, max: 1 } } });
-    form.updateValueAndValidity();
     expect(form.get('range')!.errors).toEqual({ valiValid: ['max must be >= min'] });
+    expect(form.get('range')!.validator).toBeTypeOf('function');
+    // the whole form has no .when()/superRefine anywhere — no group validator at all.
+    expect(form.validator).toBeNull();
+    expect(form.asyncValidator).toBeNull();
     // the nested object's own leaf fields (min/max) are still independent, per-field-validated.
     expect(form.get('range.min')!.validator).toBeTypeOf('function');
+  });
+
+  it('a nested object carrying a .superRefine() own-check is NOT isolated — owned by the group validator instead (might read ctx.parent)', () => {
+    const schema = object({
+      range: object({ min: number(), max: number() }).superRefine((v, ctx) => {
+        if (v.max < v.min) ctx.addIssue({ code: 'custom', message: 'max must be >= min (superRefine)' });
+      }),
+    });
+    const form = toFormGroup(fb, schema, { initial: { range: { min: 10, max: 1 } } });
+    // owned by the group validator this time — no validator of its own on the nested group.
+    expect(form.get('range')!.validator).toBeNull();
+    expect(form.validator).toBeTypeOf('function');
+    form.updateValueAndValidity();
+    expect(form.get('range')!.errors).toEqual({ valiValid: ['max must be >= min (superRefine)'] });
+  });
+
+  it('a leaf field carrying a hand-rolled .superRefine() cross-field check (a manual .when()-equivalent) is routed to the group validator, not given its own per-field one', () => {
+    const schema = object({
+      country: string(),
+      state: string().superRefine((v, ctx) => {
+        const country = (ctx.parent as { country?: string } | undefined)?.country;
+        if (country === 'US' && v.length < 1) ctx.addIssue({ code: 'custom', message: 'State required (superRefine)' });
+      }),
+    });
+    const form = toFormGroup(fb, schema, { initial: { country: 'US', state: '' } });
+    expect(form.get('state')!.validator).toBeNull();
+    expect(form.validator).toBeTypeOf('function');
+    form.updateValueAndValidity();
+    expect(form.get('state')!.errors).toEqual({ valiValid: ['State required (superRefine)'] });
+  });
+
+  it('regression: vv.array(x).min(n) (an own-check on the array itself, not its items) is actually validated live — previously form.validator stayed null forever', () => {
+    const schema = object({ tags: array(string()).min(2, 'Need at least 2 tags') });
+    const form = toFormGroup(fb, schema, { initial: { tags: ['only-one'] } });
+    const arr = form.get('tags') as FormArray;
+    expect(arr.errors).toEqual({ valiValid: ['Need at least 2 tags'] });
+    expect(arr.validator).toBeTypeOf('function');
+    // the whole form has no .when()/superRefine anywhere — no group validator needed.
+    expect(form.validator).toBeNull();
+
+    arr.push(fb.control('second-tag'));
+    arr.updateValueAndValidity();
+    expect(arr.errors).toBeNull();
+  });
+
+  it('an array-level .refine() (not a built-in length check) is also caught by the array\'s own container validator', () => {
+    const schema = object({
+      pair: array(number()).refine((arr) => arr.length === 0 || arr[0] < arr[arr.length - 1], 'first must be < last'),
+    });
+    const form = toFormGroup(fb, schema, { initial: { pair: [5, 1] } });
+    expect((form.get('pair') as FormArray).errors).toEqual({ valiValid: ['first must be < last'] });
+  });
+
+  it('an async own-check on a nested object gets its own ASYNC container validator', async () => {
+    const schema = object({
+      range: object({ min: number(), max: number() }).refine(
+        async (v) => { await new Promise((r) => setTimeout(r, 0)); return v.max >= v.min; },
+        'max must be >= min (async)',
+      ),
+    });
+    const form = toFormGroup(fb, schema, { initial: { range: { min: 10, max: 1 } } });
+    expect(form.get('range')!.asyncValidator).toBeTypeOf('function');
+    expect(form.get('range')!.validator).toBeNull();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(form.get('range')!.errors).toEqual({ valiValid: ['max must be >= min (async)'] });
   });
 
   it('cross-field .when() resolves correctly end-to-end', () => {

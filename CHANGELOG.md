@@ -3,6 +3,30 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.1.0] — 2026-10-22
+
+### Fixed
+
+- `vv.array(x).min()`/`.max()`/`.length()`/`arrayUnique()`/`arrayContains()` (or a bare `.refine()`
+  chained directly onto the array), and the equivalent own-checks on a nested `vv.object()`, were
+  never validated live — `toFormGroup()` only ever attached a container validator to nested
+  objects, never to `FormArray`s, so `form.validator`/`arr.errors` stayed `null` regardless of the
+  array's own rules. Only `getTypedValue()` at submit time caught it. Found by direct reproduction,
+  not review. Both nested objects and arrays now share the same `attachContainerValidatorIfOwned()`
+  path, sync or async.
+
+### Changed
+
+- Generalized which fields are "provably context-free" (safe to validate in isolation) beyond just
+  `.when()`: a field or container carrying a hand-rolled `.superRefine()` check is now treated the
+  same as `.when()` — routed to the group validator instead of given its own per-field/container
+  one — because `.superRefine()`'s callback receives a `ctx` that can read `ctx.parent`, making it
+  a manual, hand-rolled equivalent of `.when()` that this library cannot distinguish from an
+  honestly context-free one. `.refine()` is unaffected (its callback never receives `ctx`, so it's
+  provably incapable of reading siblings) and continues to get its own container validator when
+  chained directly onto a nested object/array. See the README's "Which validator does each field
+  get?" section for the updated decision table.
+
 ## [2.0.0] — 2026-10-21
 
 ### Breaking

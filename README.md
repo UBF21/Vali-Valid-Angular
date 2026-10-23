@@ -122,18 +122,34 @@ rules — see "File & image gotchas" below for why this split exists.
 
 `.when()` needs to see sibling values to decide which branch applies. A validator attached to a
 single `FormControl` never gets that context — only a whole-object parse does. So `toFormGroup()`
-splits validation two ways:
+decides, per field, whether it's safe to validate that field in isolation ("provably context-free")
+or whether it must be routed to the shared group validator instead ("group-owned"):
 
-- **Any field that uses `.when()` on itself** gets NO per-field validator — it's owned entirely by
-  one validator attached at the `FormGroup` (or nested `FormGroup`, for a `.when()` field inside a
-  nested object) level, which re-parses the whole object/sub-object every time anything in it
-  changes. This is the only way `.when()` can see its siblings.
-- **Every other field** (the common case — most fields in most forms don't use `.when()`) gets its
-  own real per-field `ValidatorFn`/`AsyncValidatorFn` (`toValidator`/`toAsyncValidator` under the
-  hood) — exactly how plain Reactive Forms normally works, with no group validator involved at
-  all. A schema made entirely of independent fields (no `.when()`, no object-level `.refine()`)
-  gets **no group-level validator whatsoever** — `form.validator`/`form.asyncValidator` are both
-  `null`, and every field validates and re-validates purely on its own.
+- **Group-owned — no per-field validator at all.** A field is group-owned if it uses `.when()` on
+  itself, OR if it carries a hand-rolled `.superRefine()` check anywhere in its own chain. The
+  `.superRefine()` case is deliberately conservative: unlike `.refine()` (which never receives
+  `ctx` and so is provably incapable of reading siblings), `.superRefine()`'s callback *does*
+  receive a `ctx` that can read `ctx.parent` — i.e. it's a manual, hand-rolled equivalent of
+  `.when()`. Since there's no way to tell from the outside whether a given `.superRefine()` actually
+  reads `ctx.parent`, every `.superRefine()` check is treated as if it might, and routed to the
+  group validator. These fields are owned entirely by one validator attached at the `FormGroup`
+  (or nested `FormGroup`/`FormArray`, for a group-owned field inside a nested object/array) level,
+  which re-parses the whole object/sub-object every time anything in it changes.
+- **Provably context-free — gets its own container validator.** A nested `vv.object()` or
+  `vv.array()` field whose own checks are all `.refine()`-based (never `.superRefine()`) is safe to
+  validate in isolation — it gets a dedicated per-field `ValidatorFn`/`AsyncValidatorFn` that parses
+  just that sub-tree, including the container's own checks (`.refine()` on the object/array itself,
+  or an array's built-in own-length checks like `.min()`/`.max()`/`.length()`/`arrayUnique()`).
+  Earlier versions of this adapter only attached the container validator to nested objects — an
+  array's own checks (e.g. `vv.array(x).min(2)`) silently never ran as a live `ValidatorFn`/
+  `AsyncValidatorFn` (only caught later, at `getTypedValue()` submit time). This is fixed: arrays get
+  the same container-validator treatment as nested objects.
+- **Every other field** (the common case — plain leaf fields with no `.when()`/`.superRefine()`)
+  gets its own real per-field `ValidatorFn`/`AsyncValidatorFn` (`toValidator`/`toAsyncValidator`
+  under the hood) — exactly how plain Reactive Forms normally works, with no group validator
+  involved at all. A schema made entirely of these fields (no `.when()`, no `.superRefine()`
+  anywhere) gets **no group-level validator whatsoever** — `form.validator`/`form.asyncValidator`
+  are both `null`, and every field validates and re-validates purely on its own.
 
 **Why this split, and not "one validator for everything" (which this library shipped with
 initially):** Angular's own Reactive Forms engine refuses to run a `FormGroup`'s *async* validator
@@ -149,14 +165,14 @@ independent fields get their own native per-field validator removes this failure
 entirely, since each field's own status is now recomputed by Angular directly from that field's
 own validator on every change to *that field*, independent of any sibling.
 
-**Residual limitation, by design, not fully fixable:** a `.when()` field (or a nested object with
-its own `.refine()`) still goes through the shared group validator, and that group validator is
-still subject to the same Angular engine rule above — so a `.when()` field's async check (if it has
+**Residual limitation, by design, not fully fixable:** a `.when()` field (or any field/container
+carrying a `.superRefine()` check) still goes through the shared group validator, and that group
+validator is still subject to the same Angular engine rule above — so its async check (if it has
 one) can still be delayed/skipped while a *different*, independent field is mid-invalid. This is
-narrower than the original bug (it only affects `.when()`/cross-field fields specifically, not
+narrower than the original bug (it only affects `.when()`/`.superRefine()` fields specifically, not
 every field in the form) and is intrinsic to needing whole-object context in the first place —
-there is no way to give a `.when()` field its own isolated, self-healing validator without losing
-the sibling context it needs to be correct.
+there is no way to give such a field its own isolated, self-healing validator without losing the
+sibling context it might need to be correct.
 
 ```ts
 const schema = vv.object({
