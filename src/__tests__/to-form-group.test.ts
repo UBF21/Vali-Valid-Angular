@@ -75,6 +75,20 @@ describe('toFormGroup', () => {
     expect(form.get('username')!.errors).toBeNull();
   });
 
+  it('toFormGroup({ ruleSets }) restricts which tagged checks the group validator runs', () => {
+    const schema = object({ a: string() }).refine(() => false, 'step1 check failed', { ruleSet: 'step1' });
+    const initial = { initial: { a: 'x' } }; // valid independent of the root check, so only the root check drives validity
+
+    const formDefault = toFormGroup(fb, schema, initial); // ruleSets omitted -> tagged check still runs
+    expect(formDefault.valid).toBe(false);
+
+    const formExcluded = toFormGroup(fb, schema, { ...initial, ruleSets: ['other'] }); // step1 not requested -> excluded
+    expect(formExcluded.valid).toBe(true);
+
+    const formIncluded = toFormGroup(fb, schema, { ...initial, ruleSets: ['step1'] }); // step1 requested -> runs
+    expect(formIncluded.valid).toBe(false);
+  });
+
   it('seeds initial values from options.initial', () => {
     const schema = object({ name: string() });
     const form = toFormGroup(fb, schema, { initial: { name: 'John' } });

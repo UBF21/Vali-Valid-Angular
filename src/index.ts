@@ -9,3 +9,4 @@ export { bindFileInput } from './bind-file-input';
 export { refreshLocale } from './refresh-locale';
 export { getFieldMeta } from './get-field-meta';
 export { validateArrayItem, validateArrayItemAsync } from './validate-array-item';
+export { getFieldWarnings, getFieldWarningsAsync } from './get-field-warnings';

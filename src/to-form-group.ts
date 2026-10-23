@@ -9,6 +9,10 @@ export interface ToFormGroupOptions<T = any> {
   initial?: Partial<T>;
   criteriaMode?: ParseOptions['criteriaMode'];
   locale?: ParseOptions['locale'];
+  /** Restricts validation to only checks tagged with a matching `{ ruleSet: '...' }` (plus any
+   * untagged check, which always runs regardless) — passed straight through to every validator
+   * this function builds (`toValidator`/`toAsyncValidator`/`toGroupValidator`/`toAsyncGroupValidator`). */
+  ruleSets?: ParseOptions['ruleSets'];
 }
 
 /** Reads a field's `.default()` without a workaround — `safeParse(undefined)` IS the documented
@@ -240,7 +244,7 @@ export function toFormGroup<S extends Shape, T = ObjectSchema<S>['_output']>(
 ): FormGroup {
   const initial = (options?.initial as Record<string, unknown>) ?? {};
   const controls = buildControls(fb, schema.shape, initial);
-  const parseOptions: ParseOptions = { criteriaMode: options?.criteriaMode, locale: options?.locale };
+  const parseOptions: ParseOptions = { criteriaMode: options?.criteriaMode, locale: options?.locale, ruleSets: options?.ruleSets };
 
   const form = fb.group(controls) as FormGroup;
 

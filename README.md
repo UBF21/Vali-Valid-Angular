@@ -79,6 +79,32 @@ as a string array.
 
 ---
 
+## Non-blocking warnings — `getFieldWarnings()`
+
+A `'warning'`/`'info'`-severity check (`.refine(fn, msg, { severity: 'warning' })`) never fails
+`safeParse()` — Angular's own `ValidatorFn`/`AsyncValidatorFn` has no concept of "non-blocking":
+a control is either `VALID` or has `.errors`, so there's no clean way to thread a warning through
+the reactive-forms validator pipeline itself without it becoming indistinguishable from a real
+blocking error. `getFieldWarnings()` is a standalone function you call manually instead — e.g. on
+`valueChanges` — mirroring `getFieldMeta()`/`validateArrayItem()`.
+
+```ts
+import { vv } from 'vali-valid';
+import { getFieldWarnings } from 'vali-valid-angular';
+
+const schema = vv.object({
+  password: vv.string().refine((v) => /[A-Z]/.test(v), 'Weak password (no uppercase)', { severity: 'warning' }),
+});
+
+this.form.get('password')!.valueChanges.subscribe((value) => {
+  this.passwordWarnings = getFieldWarnings(schema, 'password', value, this.form.getRawValue());
+});
+```
+
+Use `getFieldWarningsAsync()` for an item/field schema with async rules.
+
+---
+
 ## Cross-field validation — `.when()` + `toGroupValidator()`
 
 `toFormGroup()` already wires this up for you — see "Which validator does each field get?"
@@ -354,6 +380,7 @@ toFormGroup(fb: FormBuilder, schema: ObjectSchema<Shape>, options?: ToFormGroupO
 | `initial` | `Partial<T>` | `{}` | Explicit initial values, keyed by field. Wins over a field's own `.default()`. |
 | `criteriaMode` | `'first' \| 'all'` | schema/engine default | Passed straight through to `schema.safeParse()`/`safeParseAsync()` on every validation run. |
 | `locale` | `Locale` (`'en' \| 'es' \| 'pt' \| 'fr' \| 'de'`) | global locale | Locale used for this form's error messages, independent of the global `setLocale()` value. |
+| `ruleSets` | `string[]` | all checks run | Restricts validation to only `.refine()`/`.superRefine()` checks tagged with a matching `{ ruleSet: '...' }` (untagged checks always run). Threaded into the group-level validator this function attaches — see "Known limitation" note below. |
 
 ---
 
@@ -373,6 +400,8 @@ toFormGroup(fb: FormBuilder, schema: ObjectSchema<Shape>, options?: ToFormGroupO
 | `getFieldMeta(schema, field)` | `Record<string, unknown> \| undefined` | Reads back a field's `.meta({...})` data (label/placeholder/widget/etc.) for auto-rendering. |
 | `validateArrayItem(schema, field, value, options?)` | `string[] \| null` | Validates one array element against its item schema in isolation — e.g. live feedback before pushing it into a `FormArray`. Throws if `field` isn't a `vv.array()` field. |
 | `validateArrayItemAsync(schema, field, value, options?)` | `Promise<string[] \| null>` | Async counterpart of `validateArrayItem()`. |
+| `getFieldWarnings(schema, field, value, allData, options?)` | `string[]` | Re-parses `{ ...allData, [field]: value }` and returns only `field`'s non-blocking (`'warning'`/`'info'`-severity) messages — never `null`. |
+| `getFieldWarningsAsync(schema, field, value, allData, options?)` | `Promise<string[]>` | Async counterpart of `getFieldWarnings()`. |
 | `ToFormGroupOptions<T>` | interface | Options object for `toFormGroup()` — see the table above. |
 
 ---
@@ -381,7 +410,7 @@ toFormGroup(fb: FormBuilder, schema: ObjectSchema<Shape>, options?: ToFormGroupO
 
 | Peer dependency | Minimum version |
 |---|---|
-| `vali-valid` | `4.3.0` |
+| `vali-valid` | `4.7.2` |
 | `@angular/forms` | `15.0.0` |
 | `@angular/common` | `15.0.0` |
 | `@angular/core` | `15.0.0` |

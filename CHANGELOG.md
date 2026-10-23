@@ -3,6 +3,25 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.4.0] — 2026-10-23
+
+### Added
+
+- `ToFormGroupOptions.ruleSets?: string[]` — now threaded into the `ParseOptions` object
+  `toFormGroup()` builds internally for its group-level validator, so `.refine()`/`.superRefine()`
+  checks tagged with `{ ruleSet: '...' }` can be restricted the same way `criteriaMode`/`locale`
+  already were. Previously silently dropped — `toFormGroup()`'s options object only ever carried
+  `criteriaMode`/`locale`.
+- `getFieldWarnings(schema, field, value, allData, options?)` / `getFieldWarningsAsync(...)` —
+  standalone equivalent of `vali-valid/form`'s `FormController.validateFieldWithWarnings().warnings`
+  for this adapter, which has no `FormController` of its own. Re-parses `{ ...allData, [field]: value }`
+  and returns just that field's non-blocking (`'warning'`/`'info'`-severity) messages — `[]` (never
+  `null`) when there are none. Angular's `ValidatorFn`/`AsyncValidatorFn` has no concept of a
+  non-blocking result, so warnings are NOT threaded into `toFormGroup()`'s validator pipeline —
+  call this manually (e.g. on `valueChanges`) instead. See README "Non-blocking warnings".
+
+Minimum `vali-valid` peer version is now `>=4.7.2` (was `>=4.4.0`).
+
 ## [2.3.0] — 2026-10-22
 
 ### Added
