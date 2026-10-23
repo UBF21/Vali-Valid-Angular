@@ -1,6 +1,6 @@
 {
   "name": "vali-valid-angular",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "description": "Angular adapter for vali-valid — cross-field validation, nested FormGroup/FormArray construction, and typed submit snapshots on top of Reactive Forms (ValidatorFn/AsyncValidatorFn)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -25,7 +25,7 @@
     "@angular/common": ">=15.0.0",
     "@angular/core": ">=15.0.0",
     "@angular/forms": ">=15.0.0",
-    "vali-valid": ">=4.3.0"
+    "vali-valid": ">=4.3.2"
   },
   "devDependencies": {
     "@angular/common": "^17.0.0",

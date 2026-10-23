@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.2.0] — 2026-10-22
+
+### Changed
+
+- `toFormGroup()`'s internal `.when()` detection now reads `vali-valid` 4.3.2's new public
+  `schema._isWhen` getter instead of hand-rolled duck-typing against `WhenSchema`'s internal
+  shape (`.fields`/`.config.is`/`.config.then`) — the duck-typing was fragile (any future rename
+  on that internal shape would've silently broken detection) and is no longer necessary now that
+  the core exposes this directly. No behavior change. Minimum `vali-valid` peer version is now
+  `>=4.3.2` (was `>=4.3.0`).
+
 ## [2.1.0] — 2026-10-22
 
 ### Fixed

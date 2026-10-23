@@ -38,14 +38,6 @@ function isArraySchema(schema: Schema<unknown, any>): schema is ArraySchema<Sche
   return typeof (schema as unknown as { arrayMinLength?: unknown }).arrayMinLength === 'function';
 }
 
-// `WhenSchema` is also type-only from `vali-valid` — same `instanceof` gap. Duck-type on the
-// `fields`/`config.is`/`config.then` shape unique to `.when()` instances (confirmed via grep:
-// no other schema class in the core declares a `fields` array property).
-function isWhenSchema(schema: Schema<unknown, any>): boolean {
-  const s = schema as unknown as { fields?: unknown; config?: { is?: unknown; then?: unknown } };
-  return Array.isArray(s.fields) && !!s.config && typeof s.config === 'object' && 'is' in s.config && 'then' in s.config;
-}
-
 /** `.superRefine((value, ctx) => ...)` receives `ctx`, which can read `ctx.parent` — the SAME
  * sibling/outer-context access `.when()` uses internally. `.refine((value) => ...)` never
  * receives `ctx` at all (confirmed: `Schema.refine()`, `core/schema.ts`), so a `.refine()`-only
@@ -65,11 +57,13 @@ function hasSuperRefineCheck(schema: Schema<unknown, any>): boolean {
 /** A field "needs group ownership" — no per-field validator of its own, handled exclusively by
  * the shared group validator (see `toFormGroup`'s "Hallazgo clave") — if it's a `.when()` field
  * OR carries a `superRefine` check anywhere on it (own-check or, for `.when()`, its `is`
- * predicate — already covered by `isWhenSchema`). Everything else (plain fields, `.refine()`-only
- * fields, built-in array checks like `.min()`/`.arrayUnique()`) is provably safe to validate on
- * its own and gets its own per-field/per-container validator instead — see `buildControl`. */
+ * predicate — already covered by `schema._isWhen`, a public getter added to `vali-valid`
+ * 4.3.2+ specifically so adapters stop duck-typing `WhenSchema`'s internal shape). Everything
+ * else (plain fields, `.refine()`-only fields, built-in array checks like
+ * `.min()`/`.arrayUnique()`) is provably safe to validate on its own and gets its own
+ * per-field/per-container validator instead — see `buildControl`. */
 function needsGroupOwnership(schema: Schema<unknown, any>): boolean {
-  return isWhenSchema(schema) || hasSuperRefineCheck(schema);
+  return schema._isWhen || hasSuperRefineCheck(schema);
 }
 
 /**
