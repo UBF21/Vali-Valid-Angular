@@ -168,7 +168,9 @@ for every field that doesn't actually need sibling context. Full writeup:
 
 ## Documentation
 
-- Guides: [`docs/guides/en/`](./docs/guides/en/) · [`docs/guides/es/`](./docs/guides/es/)
+📖 **Live docs site:** [vali-valid-docs.netlify.app/docs/adapters/angular/guides/quickstart](https://vali-valid-docs.netlify.app/docs/adapters/angular/guides/quickstart)
+
+- Guides: [live](https://vali-valid-docs.netlify.app/docs/adapters/angular/guides/quickstart) · [`docs/guides/en/`](./docs/guides/en/) · [`docs/guides/es/`](./docs/guides/es/)
   - [Quickstart](./docs/guides/en/quickstart.md)
   - [Architecture — why bridge functions, not a form-state library](./docs/guides/en/architecture.md)
   - [RuleSets & multi-step wizards](./docs/guides/en/rulesets-wizards.md)

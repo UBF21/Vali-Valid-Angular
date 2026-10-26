@@ -46,13 +46,13 @@
   ],
   "license": "MIT",
   "author": "Felipe Rafael Montenegro Morriberon <teabajo_ubf@hotmail.com> (https://fm-portafolio.netlify.app/)",
-  "homepage": "https://vali-valid-docs.netlify.app/angular",
+  "homepage": "https://vali-valid-docs.netlify.app/docs/adapters/angular/guides/quickstart",
   "repository": {
     "type": "git",
     "url": "https://github.com/UBF21/Vali-Valid-Angular.git"
   },
   "bugs": {
-    "url": "https://github.com/UBF21/Vali-Valid/issues"
+    "url": "https://github.com/UBF21/Vali-Valid-Angular/issues"
   },
   "engines": {
     "node": ">=18.13.0"
