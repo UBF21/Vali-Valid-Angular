@@ -34,7 +34,7 @@
     "@angular/forms": "^17.0.0",
     "@vitest/coverage-v8": "^1.6.1",
     "typescript": "^5.4.0",
-    "vali-valid": "file:../Vali-Valid",
+    "vali-valid": "^4.7.4",
     "vitest": "^1.6.1"
   },
   "keywords": [
